@@ -1,6 +1,7 @@
 # Changelog
 
 ## 1.3.14
+- Replaced the built-in Maker Tools page with a link to the [Maker Tools website](https://thelastoutpostworkshop.github.io/makertools/) in Resources.
 - Replaced `extract-zip` with `yauzl` 3.4.0 because an [unpatched vulnerability in `extract-zip`](https://github.com/advisories/GHSA-7pqw-9j4j-h8q3) could let a malicious FFmpeg ZIP overwrite files outside the extraction directory during desktop builds.
 - Desktop builds now reject FFmpeg ZIP archives with unsafe paths, symbolic links, or duplicate tool names.
 - Added offline tests for FFmpeg ZIP extraction. Run them with `npm test`.
