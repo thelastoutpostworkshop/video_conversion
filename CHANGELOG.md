@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.3.14
+- Updated the desktop app to Electron 45.8.2 and Electron Packager 20.3.1.
+- Updated the web app to Vue 3.5.48 and Vuetify 4.4.1.
+- Updated Vite to 8.4.4, along with its Vue plugin, Sass, concurrently, vue-tsc, and the Node.js type definitions. TypeScript remains at 6.0.3.
+
 ## 1.3.13
 - Added ESPImageServer to Maker Tools with a preview image, a link to its GitHub repository, and a video tutorial.
 - Updated the desktop runtime to Electron 45.4.1.
