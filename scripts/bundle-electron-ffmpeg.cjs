@@ -5,7 +5,7 @@ const os = require("node:os");
 const path = require("node:path");
 const { pipeline } = require("node:stream/promises");
 const { Readable } = require("node:stream");
-const extractZip = require("extract-zip");
+const { extractFfmpegArchive } = require("./ffmpeg-archive.cjs");
 
 const projectRootDir = path.resolve(__dirname, "..");
 const bundlePlatformDir = path.join(
@@ -141,52 +141,6 @@ const resolveExecutablePath = (toolName) => {
   return resolvedPath;
 };
 
-const findFilesRecursively = async (rootDir, predicate) => {
-  const pendingDirectories = [rootDir];
-  const matches = [];
-
-  while (pendingDirectories.length > 0) {
-    const currentDir = pendingDirectories.pop();
-    const entries = await fs.readdir(currentDir, { withFileTypes: true });
-    for (const entry of entries) {
-      const entryPath = path.join(currentDir, entry.name);
-      if (entry.isDirectory()) {
-        pendingDirectories.push(entryPath);
-        continue;
-      }
-      if (entry.isFile() && predicate(entry.name, entryPath)) {
-        matches.push(entryPath);
-      }
-    }
-  }
-
-  return matches;
-};
-
-const findToolPathsInDirectory = async (rootDir) => {
-  const toolPaths = {};
-  for (const toolName of toolNames) {
-    const expectedFileName = `${toolName}${executableSuffix}`;
-    const matches = await findFilesRecursively(
-      rootDir,
-      (entryName) => entryName.toLowerCase() === expectedFileName.toLowerCase()
-    );
-    if (matches[0]) {
-      toolPaths[toolName] = matches[0];
-    }
-  }
-  return toolPaths;
-};
-
-const validateToolPaths = (toolPaths, contextDescription) => {
-  const missingTools = toolNames.filter((toolName) => !toolPaths[toolName]);
-  if (missingTools.length > 0) {
-    throw new Error(
-      `${contextDescription} did not provide required tools: ${missingTools.join(", ")}.`
-    );
-  }
-};
-
 const downloadFile = async (url, targetPath) => {
   const response = await fetch(url, {
     redirect: "follow",
@@ -203,18 +157,6 @@ const downloadFile = async (url, targetPath) => {
   await pipeline(Readable.fromWeb(response.body), fsSync.createWriteStream(targetPath));
 };
 
-const extractZipArchive = async (archivePath, targetDir) => {
-  await fs.mkdir(targetDir, { recursive: true });
-  await extractZip(archivePath, { dir: targetDir });
-};
-
-const collectWindowsDllPaths = async (rootDir) => {
-  if (process.platform !== "win32") {
-    return [];
-  }
-  return findFilesRecursively(rootDir, (entryName) => entryName.toLowerCase().endsWith(".dll"));
-};
-
 const getExistingBundledToolPaths = () => {
   const toolPaths = Object.fromEntries(
     toolNames.map((toolName) => [toolName, path.join(bundlePlatformDir, `${toolName}${executableSuffix}`)])
@@ -223,27 +165,21 @@ const getExistingBundledToolPaths = () => {
   return hasAllTools ? toolPaths : null;
 };
 
-const prepareDownloadedToolSet = async () => {
+const prepareDownloadedToolSet = async (tempRootDir) => {
   const downloadSource = downloadSourcesByPlatform[platformKey];
   if (!downloadSource) {
     throw new Error(`Automatic FFmpeg bootstrap is not configured for ${platformKey}.`);
   }
 
-  const tempRootDir = await fs.mkdtemp(
-    path.join(os.tmpdir(), "video-conversion-studio-ffmpeg-")
-  );
-
   if (downloadSource.type === "archive") {
     const archivePath = path.join(tempRootDir, "ffmpeg-tools.zip");
     const extractDir = path.join(tempRootDir, "archive");
     await downloadFile(downloadSource.url, archivePath);
-    await extractZipArchive(archivePath, extractDir);
-
-    const toolPaths = await findToolPathsInDirectory(extractDir);
-    validateToolPaths(toolPaths, downloadSource.description);
+    const toolPaths = await extractFfmpegArchive(archivePath, extractDir, {
+      tools: toolNames,
+    });
 
     return {
-      tempRootDir,
       sourceType: "download",
       sourceDetails: {
         platform: platformKey,
@@ -251,7 +187,6 @@ const prepareDownloadedToolSet = async () => {
         url: downloadSource.url,
       },
       toolPaths,
-      extraFiles: await collectWindowsDllPaths(extractDir),
     };
   }
 
@@ -262,20 +197,13 @@ const prepareDownloadedToolSet = async () => {
       const archivePath = path.join(tempRootDir, `${toolName}.zip`);
       const extractDir = path.join(tempRootDir, toolName);
       await downloadFile(downloadSource.tools[toolName], archivePath);
-      await extractZipArchive(archivePath, extractDir);
-
-      const discoveredToolPaths = await findToolPathsInDirectory(extractDir);
-      const discoveredToolPath = discoveredToolPaths[toolName];
-      if (!discoveredToolPath) {
-        throw new Error(
-          `${downloadSource.description} did not provide ${toolName}${executableSuffix}.`
-        );
-      }
-      toolPaths[toolName] = discoveredToolPath;
+      const extracted = await extractFfmpegArchive(archivePath, extractDir, {
+        tools: [toolName],
+      });
+      toolPaths[toolName] = extracted[toolName];
     }
 
     return {
-      tempRootDir,
       sourceType: "download",
       sourceDetails: {
         platform: platformKey,
@@ -283,17 +211,13 @@ const prepareDownloadedToolSet = async () => {
         urls: downloadSource.tools,
       },
       toolPaths,
-      extraFiles: [],
     };
   }
 
   throw new Error(`Unsupported download source type: ${downloadSource.type}`);
 };
 
-const bundleToolSet = async ({ sourceType, sourceDetails, toolPaths, extraFiles }) => {
-  const toolSourceDirectories = new Set(
-    Object.values(toolPaths).map((toolPath) => path.dirname(toolPath))
-  );
+const bundleToolSet = async ({ sourceType, sourceDetails, toolPaths }) => {
   const bundledToolPaths = {};
 
   await fs.rm(bundlePlatformDir, { recursive: true, force: true });
@@ -312,11 +236,10 @@ const bundleToolSet = async ({ sourceType, sourceDetails, toolPaths, extraFiles 
     }
   }
 
-  for (const extraFilePath of extraFiles) {
-    await fs.copyFile(extraFilePath, path.join(bundlePlatformDir, path.basename(extraFilePath)));
-  }
-
-  if (process.platform === "win32" && extraFiles.length === 0) {
+  if (process.platform === "win32") {
+    const toolSourceDirectories = new Set(
+      Object.values(toolPaths).map((toolPath) => path.dirname(toolPath))
+    );
     for (const sourceDirectory of toolSourceDirectories) {
       const siblingEntries = await fs.readdir(sourceDirectory, {
         withFileTypes: true,
@@ -383,7 +306,6 @@ const bundleFfmpegTools = async () => {
           description: "System PATH",
         },
         toolPaths: resolvedToolPaths,
-        extraFiles: [],
       });
       return;
     } catch (error) {
@@ -401,11 +323,14 @@ const bundleFfmpegTools = async () => {
   }
 
   console.log(`[bundle] Downloading FFmpeg tools for ${platformKey}...`);
-  const downloadedToolSet = await prepareDownloadedToolSet();
+  const tempRootDir = await fs.mkdtemp(
+    path.join(os.tmpdir(), "video-conversion-studio-ffmpeg-")
+  );
   try {
+    const downloadedToolSet = await prepareDownloadedToolSet(tempRootDir);
     await bundleToolSet(downloadedToolSet);
   } finally {
-    await fs.rm(downloadedToolSet.tempRootDir, { recursive: true, force: true });
+    await fs.rm(tempRootDir, { recursive: true, force: true });
   }
 };
 

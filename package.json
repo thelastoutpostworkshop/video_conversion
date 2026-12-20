@@ -6,6 +6,7 @@
   "main": "electron/main.mjs",
   "scripts": {
     "dev": "npx vite",
+    "test": "node --test scripts/ffmpeg-archive.test.cjs",
     "typecheck": "npx vue-tsc --noEmit -p tsconfig.app.json && npx tsc --noEmit -p tsconfig.node.json",
     "build": "npm run typecheck && npx vite build",
     "preview": "npx vite preview",
@@ -33,11 +34,11 @@
     "concurrently": "^10.1.0",
     "cross-env": "^10.1.0",
     "electron": "^45.8.2",
-    "extract-zip": "^2.0.1",
     "sass": "^1.109.0",
     "typescript": "~6.0.3",
     "vite": "^8.4.4",
     "vue-tsc": "^3.4.4",
-    "wait-on": "^9.5.1"
+    "wait-on": "^9.5.1",
+    "yauzl": "^3.4.0"
   }
 }

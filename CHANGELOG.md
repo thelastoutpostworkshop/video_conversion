@@ -1,6 +1,9 @@
 # Changelog
 
 ## 1.3.14
+- Replaced `extract-zip` with `yauzl` 3.4.0 because an [unpatched vulnerability in `extract-zip`](https://github.com/advisories/GHSA-7pqw-9j4j-h8q3) could let a malicious FFmpeg ZIP overwrite files outside the extraction directory during desktop builds.
+- Desktop builds now reject FFmpeg ZIP archives with unsafe paths, symbolic links, or duplicate tool names.
+- Added offline tests for FFmpeg ZIP extraction. Run them with `npm test`.
 - Updated the desktop app to Electron 45.8.2 and Electron Packager 20.3.1.
 - Updated the web app to Vue 3.5.48 and Vuetify 4.4.1.
 - Updated Vite to 8.4.4, along with its Vue plugin, Sass, concurrently, vue-tsc, and the Node.js type definitions. TypeScript remains at 6.0.3.

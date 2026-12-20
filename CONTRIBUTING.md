@@ -32,6 +32,8 @@ npm run build
 
 `npm run build` runs typecheck first, so this is the minimum validation step for changes in this repo.
 
+Run `npm test` to check FFmpeg ZIP extraction. The tests use local fixtures and work offline without an FFmpeg installation.
+
 If you are changing Electron packaging or desktop runtime behavior, also test:
 
 ```sh
